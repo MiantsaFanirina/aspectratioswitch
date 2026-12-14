@@ -30,8 +30,9 @@ Log file: `%appdata%\Cemu\auto_aspect.log` (rolling, max ~1 MB).
 - Physical resolution is read via `EnumDisplaySettings` (not DPI-virtualized `Screen` bounds).
 - Aspect ratio is computed as `Round(width / height, 4)`; reduced integer ratio for the preset.
 - `rules.txt` is rebuilt from `rules_backup.txt` each update; an `Auto-Detected Display` preset is inserted/updated.
-- `$showUltrawideOptions:int` and `$ultrawideHUDMode:int` are always set to `1`.
-- `settings.xml` is updated with an XML parser: Aspect Ratio preset becomes `Auto-Detected Display`, `FullscreenScaling` becomes `0`.
+- `$showUltrawideOptions:int` is always set to `1`.
+- `$ultrawideHUDMode:int` is `1` only when the display is wider than 16:9; otherwise `0`.
+- `settings.xml` is updated with an XML parser: Aspect Ratio preset becomes `Auto-Detected Display`, Resolution preset becomes the matching `WxH` preset when one exists, and `FullscreenScaling` becomes `0`.
 - If `Cemu.exe` is running, updates are queued and applied after Cemu closes.
 - One-time backups: `rules.txt.bak`, `settings.xml.bak`.
 

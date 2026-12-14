@@ -222,8 +222,19 @@ function Write-AtomicFile($path, $content) {
     Move-Item -Force $temp $path
 }
 
+function Get-ResolutionPresetName($w, $h) {
+    if (-not (Test-Path $RulesPath)) { return $null }
+    $text = [System.IO.File]::ReadAllText($RulesPath)
+    $pattern = '(?s)\[Preset\]\s*\r?\nname = ([^\r\n]+)\r?\ncategory = Resolution'
+    foreach ($m in [regex]::Matches($text, $pattern)) {
+        $name = $m.Groups[1].Value.Trim()
+        if ($name -eq "${w}x${h}" -or $name.StartsWith("${w}x${h} ")) { return $name }
+    }
+    return $null
+}
+
 function Update-SettingsXml {
-    param($hudMode = 0)
+    param($hudMode = 0, $resolutionName = "")
     if (-not (Test-Path $SettingsPath)) { throw "settings.xml not found" }
     $xml = New-Object System.Xml.XmlDocument
     $xml.PreserveWhitespace = $true
@@ -248,6 +259,24 @@ function Update-SettingsXml {
         $c = $xml.CreateElement("category"); $c.InnerText = "Aspect Ratio"; $p.AppendChild($c) | Out-Null
         $pr = $xml.CreateElement("preset"); $pr.InnerText = "Auto-Detected Display"; $p.AppendChild($pr) | Out-Null
         $entry.AppendChild($p) | Out-Null
+    }
+
+    # Sync Resolution preset selection with detected resolution.
+    if ($resolutionName) {
+        $resPreset = $null
+        if ($entry.Preset) {
+            foreach ($p in $entry.Preset) {
+                if ($p.category -eq "Resolution") { $resPreset = $p; break }
+            }
+        }
+        if ($resPreset) {
+            $resPreset.preset = $resolutionName
+        } else {
+            $p = $xml.CreateElement("Preset")
+            $c = $xml.CreateElement("category"); $c.InnerText = "Resolution"; $p.AppendChild($c) | Out-Null
+            $pr = $xml.CreateElement("preset"); $pr.InnerText = $resolutionName; $p.AppendChild($pr) | Out-Null
+            $entry.AppendChild($p) | Out-Null
+        }
     }
 
     # Sync Ultrawide HUD Mode selection with detected display.
@@ -316,7 +345,8 @@ default = 1
 
     if ($text -notmatch 'name = Auto-Detected Display') { throw "Auto-Detected Display preset missing after edit" }
     Write-AtomicFile $RulesPath $text
-    Update-SettingsXml -hudMode $ultrawideMode
+    $resName = Get-ResolutionPresetName $w $h
+    Update-SettingsXml -hudMode $ultrawideMode -resolutionName $resName
     Write-Log "Configuration updated to ${w}x${h}"
 }
 
