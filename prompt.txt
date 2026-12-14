@@ -1,0 +1,475 @@
+Do not start coding immediately.
+
+First inspect all existing configuration files and understand their complete structure. Your implementation must be based on the actual files, not assumptions.
+
+Prioritize correctness and preservation over implementation speed. Never invent configuration syntax, preset structures, XML elements, or variables.
+
+If something is unclear, investigate the existing files before making decisions.
+
+Implement the solution incrementally and verify each component before proceeding.
+
+# Task: Build a Universal Dynamic Display Aspect Ratio Watcher for Cemu
+
+Create a lightweight, silent background watcher for Windows that automatically detects the primary display's actual resolution and aspect ratio in real time and dynamically updates Cemu's configuration files for *The Legend of Zelda: Breath of the Wild*.
+
+The system must work with ANY current or future display, including:
+- Standard monitors (16:9, 16:10).
+- Ultrawide and Super Ultrawide monitors (21:9, 32:9).
+- Laptop displays.
+- External monitors and docking stations.
+- Mobile streaming displays (Steam Link, Moonlight).
+- Unusual and custom resolutions.
+
+The user must never need to manually edit configuration files, select presets, or modify the script when changing displays.
+
+---
+
+# 1. CRITICAL: Windows DPI Awareness and Actual Resolution Detection
+
+**This is one of the most important requirements.**
+
+Windows can report an incorrect or virtualized display resolution to applications that are not DPI-aware.
+
+For example:
+
+On a physical 2560x1600 display with 150% Windows scaling:
+
+- Actual physical resolution: 2560x1600.
+- Virtualized resolution potentially reported to DPI-unaware applications: 1707x1067.
+- Actual aspect ratio: 1.6000 (16:10).
+
+If the script uses the virtualized resolution, it will calculate the wrong aspect ratio and generate incorrect Cemu configurations.
+
+### Mandatory implementation
+
+The script MUST be Per-Monitor DPI Aware.
+
+Depending on the implementation language:
+
+**PowerShell:**
+- Configure the process DPI awareness before initializing or querying display-related APIs.
+- Prefer `SetProcessDpiAwarenessContext(-4)` (Per-Monitor DPI Aware V2).
+- Use appropriate Windows APIs to retrieve the actual physical display resolution.
+- Do not blindly trust `System.Windows.Forms.Screen` if its results are affected by DPI virtualization.
+
+**Python:**
+- Configure DPI awareness using `ctypes` before importing or initializing display libraries.
+- Prefer `SetProcessDpiAwarenessContext(-4)`.
+- Use Windows display APIs such as `EnumDisplaySettings` or `QueryDisplayConfig` to retrieve the actual display mode.
+
+### DPI verification
+
+The script must:
+1. Retrieve the actual physical display resolution.
+2. Retrieve the Windows scaling percentage separately if useful.
+3. Never multiply or divide the physical resolution by the scaling percentage unnecessarily.
+4. Verify that the detected resolution is not DPI-virtualized.
+5. Handle DPI awareness initialization failures safely.
+
+The script must distinguish between:
+- Physical display resolution.
+- Windows desktop scaling percentage.
+- Logical or virtualized resolution.
+
+**Never calculate the aspect ratio using a DPI-virtualized resolution.**
+
+---
+
+# 2. Universal Dynamic Aspect Ratio Calculation
+
+Absolutely NO hardcoded monitor lists, predefined resolution lists, or fixed aspect ratio assumptions.
+
+The script must calculate everything dynamically.
+
+Retrieve the primary display's actual physical resolution:
+
+- Width
+- Height
+
+Calculate:
+
+`DecimalRatio = Round(Width / Height, 4)`
+
+Examples (illustrative only):
+
+| Resolution | Aspect Ratio |
+|---|---|
+| 1920x1080 | 1.7778 |
+| 2560x1600 | 1.6000 |
+| 2560x1080 | 2.3704 |
+| 3440x1440 | 2.3889 |
+| 3840x1080 | 3.5556 |
+| 5120x1440 | 3.5556 |
+
+These examples must NOT become hardcoded detection rules.
+
+Any resolution must work, including resolutions that do not exist when the script is created.
+
+All geometry-related values must come from the actual detected display dimensions.
+
+---
+
+# 3. CRITICAL: rules_backup.txt Preservation and Modification Rules
+
+The original `rules_backup.txt` is the authoritative source of truth for the entire graphic pack configuration.
+
+**Every modification to `rules.txt` MUST reference `rules_backup.txt`.**
+
+Do not treat the existing `rules.txt` as the source of truth when reconstructing or updating the file.
+
+### Required file-writing behavior
+
+The intended behavior is:
+
+1. Read the complete `rules_backup.txt`.
+2. Use it as the original template.
+3. Create or reconstruct `rules.txt` as a copy of `rules_backup.txt`.
+4. Apply only the necessary dynamic preset updates.
+5. Move the `(Default)` tag to the currently active preset.
+6. Preserve everything else.
+
+Think of this as creating a fresh working copy from the backup and updating its values, rather than independently rewriting or rebuilding the configuration.
+
+### Strict preservation rules
+
+- NEVER delete an existing line.
+- NEVER delete an existing preset.
+- NEVER delete existing variables.
+- NEVER delete existing sections.
+- NEVER introduce new comments.
+- NEVER rewrite the entire file with a different structure.
+- NEVER change unrelated values.
+- NEVER rename existing presets.
+- NEVER change formatting unnecessarily.
+- Preserve the original ordering and structure wherever possible.
+- Preserve existing comments exactly as they appear in `rules_backup.txt`.
+
+The only permitted structural changes are:
+- Adding a new preset when necessary.
+- Updating an existing preset when necessary.
+- Moving the `(Default)` designation to the active preset.
+- Updating dynamic values required by the detected display.
+
+### Preset management
+
+Before creating a preset:
+
+1. Inspect `rules_backup.txt`.
+2. Understand its exact preset syntax and formatting.
+3. Check whether the required preset already exists.
+4. If it exists, update it only if something needs updating.
+5. If it does not exist, add it using the exact conventions and structure found in `rules_backup.txt`.
+
+Do not invent a new preset format.
+
+### Default preset management
+
+The `(Default)` tag must always belong to the currently active preset.
+
+When the display changes:
+
+- Remove `(Default)` from the previous active preset.
+- Apply `(Default)` to the newly selected preset.
+- Do not modify any other preset unnecessarily.
+
+There must never be multiple active presets marked `(Default)`.
+
+### Important distinction
+
+`rules_backup.txt` must remain untouched.
+
+Only `rules.txt` is modified.
+
+If `rules.txt` becomes corrupted or its structure is inconsistent, reconstruct it from `rules_backup.txt` and reapply the required dynamic values.
+
+---
+
+# 4. Dynamic Preset Management
+
+Maintain a dedicated preset for the automatically detected display.
+
+Example:
+
+`name = Auto-Detected Display`
+
+The preset must dynamically contain the appropriate values for:
+
+- `$aspectRatio`
+- `$width`
+- `$height`
+
+Whenever the physical display resolution changes, update the preset with the newly detected values.
+
+Do not hardcode any resolution or aspect ratio into the script.
+
+### Existing preset handling
+
+If `Auto-Detected Display` already exists in `rules_backup.txt`, reuse it.
+
+If it does not exist, create it using the exact syntax and conventions of the existing presets.
+
+Do not generate duplicate presets.
+
+### Ultrawide HUD and UI variables
+
+The following variables MUST ALWAYS be set to `1`:
+
+`$showUltrawideOptions:int = 1`
+
+`$ultrawideHUDMode:int = 1`
+
+These values must remain enabled regardless of whether the detected display is 16:9, 16:10, ultrawide, or any other aspect ratio.
+
+Do not automatically disable them on standard displays.
+
+Other HUD-related geometry values, if supported by the graphic pack, must be calculated dynamically using the detected display geometry.
+
+---
+
+# 5. Cemu Configuration Synchronization
+
+Locate the Cemu data directory using a configurable variable:
+
+`CemuDataPath = "%appdata%\Cemu"`
+
+The script must locate:
+
+`graphicPacks\downloadedGraphicPacks\BreathOfTheWild\Graphics\rules.txt`
+
+It must also locate:
+
+`settings.xml`
+
+### settings.xml requirements
+
+Parse `settings.xml` properly using an XML parser.
+
+Do not use fragile text replacements or regular expressions to modify XML.
+
+Ensure:
+
+1. BreathOfTheWild Graphics uses the correct active graphic pack preset.
+2. The automatically detected preset is selected.
+3. Fullscreen scaling is always set to Keep aspect ratio (`0`).
+4. Existing unrelated settings are preserved.
+5. XML formatting and structure remain valid.
+
+If Cemu uses a different configuration structure or preset-reference mechanism, inspect the actual XML structure before implementing the modification.
+
+Do not assume XML element names or attributes without examining the existing file.
+
+---
+
+# 6. Background Watcher
+
+The watcher must run silently in the background with minimal resource consumption.
+
+### Startup
+
+Provide a one-click installer or exact installation instructions to register the watcher in Windows Task Scheduler.
+
+Requirements:
+
+- Start automatically when the user logs into Windows.
+- Run without opening a terminal or console.
+- Run without displaying unnecessary windows or notifications.
+- Continue monitoring while Windows is running.
+- Recover gracefully after errors.
+
+### Display change detection
+
+Use event-driven detection wherever possible.
+
+Preferred PowerShell implementation:
+
+`Microsoft.Win32.SystemEvents.DisplaySettingsChanged`
+
+Additionally, implement a lightweight fallback check every 5 seconds.
+
+The watcher must detect:
+- Monitor connections.
+- Monitor disconnections.
+- Resolution changes.
+- Primary display changes.
+- Display orientation changes.
+- Docking and undocking.
+- Changes caused by Steam Link or Moonlight sessions.
+
+Only update configuration files when the actual physical width or height changes.
+
+Do not repeatedly rewrite files when nothing has changed.
+
+---
+
+# 7. Cemu Process Safety
+
+Never modify Cemu configuration files while `Cemu.exe` is running.
+
+Implementation:
+
+1. Detect whether `Cemu.exe` is running.
+2. If Cemu is running, remember the latest detected display resolution.
+3. Do not modify `rules.txt` or `settings.xml`.
+4. Continue monitoring display changes.
+5. When Cemu closes, apply the latest pending configuration automatically.
+
+If the display changes multiple times while Cemu is open, only apply the most recent detected resolution.
+
+Avoid unnecessary file operations.
+
+---
+
+# 8. Backup and Recovery
+
+Before the first modification, create one-time backups:
+
+- `settings.xml.bak`
+- `rules.txt.bak`
+
+Do not overwrite these original backups on every execution.
+
+Use safe file-writing procedures:
+
+1. Prepare the updated configuration in memory.
+2. Validate the generated content.
+3. Write to a temporary file.
+4. Replace the destination file atomically where possible.
+5. Preserve the original backup.
+
+If an error occurs, the original files must remain recoverable.
+
+The watcher must never leave partially written configuration files.
+
+---
+
+# 9. Dynamic Architecture and Code Quality
+
+The implementation must be lightweight, reliable, and maintainable.
+
+Requirements:
+
+- No hardcoded display resolutions.
+- No hardcoded aspect ratio lists.
+- No assumptions about monitor manufacturers.
+- No unnecessary external dependencies.
+- No repeated disk writes.
+- No busy loops.
+- No unnecessary background processes.
+- Proper error handling.
+- DPI awareness initialized before display detection.
+- Correct handling of display changes during execution.
+- Correct handling of missing configuration files.
+- Correct handling of Cemu installation paths.
+
+Create configurable variables at the top of the script:
+
+- `CemuDataPath`
+- `CheckIntervalSeconds`
+- `EnableLogging`
+- `LogFilePath`
+
+Logging must be optional.
+
+If enabled, use a small rolling log file:
+
+`auto_aspect.log`
+
+Log useful events:
+- Watcher startup.
+- DPI awareness initialization.
+- Detected physical resolution.
+- Calculated aspect ratio.
+- Display changes.
+- Preset creation or updates.
+- Default preset changes.
+- Pending updates.
+- Cemu process detection.
+- Configuration update success or failure.
+
+---
+
+# 10. Required Implementation Workflow
+
+Before writing the final script, follow this exact workflow:
+
+**Step 1: Inspect the environment**
+
+Inspect:
+- `rules_backup.txt`
+- Existing `rules.txt`
+- `settings.xml`
+- Cemu folder structure.
+
+Understand the existing preset structure, variable syntax, default designation, and XML configuration.
+
+Do not assume the files follow a standard structure without inspecting them.
+
+**Step 2: Understand the graphic pack**
+
+Identify:
+- All existing presets.
+- How resolution variables are declared.
+- How aspect ratio variables are declared.
+- How the `(Default)` designation works.
+- How the ultrawide HUD variables are configured.
+
+**Step 3: Implement DPI-aware detection**
+
+Ensure that the script retrieves the actual physical display resolution rather than a Windows DPI-virtualized resolution.
+
+**Step 4: Implement dynamic calculations**
+
+Calculate the aspect ratio and geometry from the detected physical resolution.
+
+**Step 5: Implement safe configuration updates**
+
+Always reconstruct the working `rules.txt` from `rules_backup.txt`, applying only the permitted modifications.
+
+Preserve every original line and comment.
+
+**Step 6: Implement Cemu process monitoring**
+
+Queue changes while Cemu is running and apply them automatically after it closes.
+
+**Step 7: Implement startup registration**
+
+Provide a hidden startup mechanism.
+
+**Step 8: Test the implementation**
+
+Test at least:
+- A standard 16:9 resolution.
+- A 16:10 resolution with 150% Windows scaling.
+- An ultrawide resolution.
+- A custom resolution.
+- A display change while Cemu is running.
+- A display change while Cemu is closed.
+- A missing or corrupted working `rules.txt`.
+
+Verify that the physical resolution is detected correctly and that the backup remains untouched.
+
+---
+
+# 11. Final Deliverables
+
+Provide:
+
+1. Complete ready-to-run watcher script.
+2. One-click Windows startup installer.
+3. Optional uninstall script.
+4. Clear installation instructions.
+5. Instructions to configure `CemuDataPath`.
+6. Instructions to verify DPI awareness.
+7. Instructions to verify the active preset.
+8. Troubleshooting instructions.
+9. A concise explanation of how display detection, preset management, and configuration synchronization work.
+
+The final result must work automatically after installation.
+
+**The ultimate objective:**
+
+I want to connect any display, with any resolution, aspect ratio, or Windows scaling percentage, launch Cemu normally, and have Breath of the Wild automatically use the correct display geometry without manual intervention.
+
+The original `rules_backup.txt` must always remain intact and serve as the authoritative template for every `rules.txt` modification.
+
+No hardcoded display geometry. No unnecessary modifications. No deleted lines. No invented preset structures. No manual configuration after installation.
